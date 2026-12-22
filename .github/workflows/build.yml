@@ -5,7 +5,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: unzip -o novela.zip
+      - name: Compilar Rust
+        run: |
+          rm -rf app/src/main/java
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+          BIN=$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$BIN/aarch64-linux-android30-clang
+          export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER=$BIN/armv7a-linux-androideabi30-clang
+          for par in aarch64-linux-android:arm64-v8a armv7-linux-androideabi:armeabi-v7a; do
+            cargo build --release --manifest-path rust/Cargo.toml --target ${par%:*}
+            mkdir -p app/src/main/jniLibs/${par#*:}
+            cp rust/target/${par%:*}/release/libnovela.so app/src/main/jniLibs/${par#*:}/
+          done
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
