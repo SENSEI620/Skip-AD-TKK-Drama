@@ -17,6 +17,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 
 class VozService : Service() {
+    companion object { var ligado = false }
     private val h = Handler(Looper.getMainLooper())
     private var rec: SpeechRecognizer? = null
     private var nuvem = false
@@ -56,14 +57,16 @@ class VozService : Service() {
         val n = Notification.Builder(this, "voz")
             .setContentTitle("Novela Auto ouvindo")
             .setContentText("Diga: pular, voltar ou pausar")
+            .setContentIntent(Cfg.alternar(this))
             .setSmallIcon(android.R.drawable.ic_btn_speak_now).build()
         startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        ligado = true
         if (rec == null) criar(false)
         ouvir(0)
         return START_STICKY
     }
 
-    override fun onDestroy() { h.removeCallbacksAndMessages(null); rec?.destroy(); super.onDestroy() }
+    override fun onDestroy() { ligado = false; h.removeCallbacksAndMessages(null); rec?.destroy(); super.onDestroy() }
 
     private fun criar(usarNuvem: Boolean) {
         nuvem = usarNuvem

@@ -5,10 +5,10 @@ use std::sync::Mutex;
 
 const NADA: (i64, i32, i32) = (0, 0, 0);
 
-struct Estado { inicio: i64, ultima: i64, ultimo_ad: i64, mudou: bool, comeco: Vec<[u8; 256]> }
+struct Estado { inicio: i64, ultima: i64, ultimo_ad: i64, mudou: bool, comeco: Vec<[u8; 256]>, contagem_desde: i64, novela_em: i64 }
 
 static ESTADO: Mutex<Estado> = Mutex::new(Estado {
-    inicio: 0, ultima: 0, ultimo_ad: -100_000, mudou: false, comeco: Vec::new(),
+    inicio: 0, ultima: 0, ultimo_ad: -100_000, mudou: false, comeco: Vec::new(), contagem_desde: 0, novela_em: -100_000,
 });
 
 fn numero(s: &str) -> bool {
@@ -23,6 +23,15 @@ fn temporizador(s: &str, topo: bool) -> bool {
     frase || (topo && (numero(s)
         || p.iter().any(|t| t.strip_suffix('s').is_some_and(numero))
         || p.windows(2).any(|d| numero(d[0]) && d[1] == "s")))
+}
+
+// "Episódio 3", "EP 12", "EP.4": sinal de que é novela
+fn marca_novela(s: &str) -> bool {
+    let num = |t: &str| !t.is_empty() && t.bytes().all(|c| c.is_ascii_digit());
+    let p: Vec<&str> = s.split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty()).collect();
+    s.contains("episódio") || s.contains("episodio")
+        || p.iter().any(|t| t.strip_prefix("ep").is_some_and(num))
+        || p.windows(2).any(|d| d[0] == "ep" && num(d[1]))
 }
 
 fn rosa(px: &[i32]) -> bool {
@@ -60,7 +69,7 @@ impl Estado {
         self.mudou && t > 30_000 && menor < 8
     }
 
-    fn decidir(&mut self, px: &[i32], altura: i32, texto: &str, agora: i64) -> (i64, i32, i32) {
+    fn decidir(&mut self, px: &[i32], altura: i32, texto: &str, agora: i64, so_novela: bool) -> (i64, i32, i32) {
         let (mut ad, mut contagem, mut feed, mut cta, mut ganhou) = (false, false, false, false, false);
         let (mut pular, mut fechar) = (None, None);
         for linha in texto.lines() {
@@ -75,6 +84,7 @@ impl Estado {
             ad |= ganhou || s == "ad" || s.contains("recompensa em")
                 || comeca(&["publicidade", "anúncio", "anuncio", "patrocinado", "sponsored"], 25);
             contagem |= temporizador(&s, topo);
+            if marca_novela(&s) { self.novela_em = agora; }
             let limpo = s.trim_end_matches(['>', '»', '|', ' ']);
             if ["pular", "pular anúncio", "pular anuncio", "skip", "skip ad"].contains(&limpo) { pular = Some((x, y)); }
             if s == "fechar" || s == "close" || (topo && (s == "x" || s == "×")) { fechar = Some((x, y)); }
@@ -83,6 +93,11 @@ impl Estado {
         }
         ad |= cta && rosa(px);
         if ad { self.ultimo_ad = agora; }
+        // um número parado no canto não pode travar o app para sempre
+        if !contagem { self.contagem_desde = 0; }
+        else if self.contagem_desde == 0 { self.contagem_desde = agora; }
+        else if agora - self.contagem_desde > 45_000 { contagem = false; }
+        if so_novela && agora - self.novela_em > 90_000 { return NADA; }
         if agora - self.ultima < 2000 { return NADA; }
 
         let acao = if let (Some((x, y)), false) = (pular, contagem) {
@@ -96,12 +111,12 @@ impl Estado {
                 None => NADA,
             }
         } else if self.acabou(px, agora) {
-            (2, 0, 0)
+            (6, 0, 0) // fim do episódio
         } else {
             NADA
         };
         if acao.0 != 0 { self.ultima = agora; }
-        if acao.0 == 2 { self.reiniciar(agora); }
+        if acao.0 == 2 || acao.0 == 6 { self.reiniciar(agora); }
         acao
     }
 }
@@ -113,13 +128,13 @@ pub extern "system" fn Java_com_novela_auto_Nucleo_reiniciar(_: JNIEnv, _: JObje
 
 #[no_mangle]
 pub extern "system" fn Java_com_novela_auto_Nucleo_decidir(
-    mut env: JNIEnv, _: JObject, mini: JIntArray, altura: jint, texto: JString, agora: jlong,
+    mut env: JNIEnv, _: JObject, mini: JIntArray, altura: jint, texto: JString, agora: jlong, so_novela: jni::sys::jboolean,
 ) -> jlong {
     let mut px = [0i32; 5000];
     if env.get_int_array_region(&mini, 0, &mut px).is_err() { return 0; }
     let texto: String = match env.get_string(&texto) { Ok(s) => s.into(), Err(_) => return 0 };
     let Ok(mut e) = ESTADO.lock() else { return 0 };
-    let (a, x, y) = e.decidir(&px, altura, &texto, agora);
+    let (a, x, y) = e.decidir(&px, altura, &texto, agora, so_novela != 0);
     (a << 32) | ((x as i64) << 16) | y as i64
 }
 
