@@ -17,6 +17,7 @@ object Nucleo {
     init { System.loadLibrary("novela") }
     external fun decidir(mini: IntArray, altura: Int, texto: String, agora: Long): Long
     external fun reiniciar(agora: Long)
+    external fun comando(texto: String): Int
 }
 
 class AutoService : AccessibilityService() {
@@ -30,12 +31,13 @@ class AutoService : AccessibilityService() {
     private fun agora() = SystemClock.elapsedRealtime()
     private fun agendar() { h.removeCallbacks(ciclo); h.postDelayed(ciclo, 350) }
 
-    override fun onServiceConnected() { Nucleo.reiniciar(agora()); agendar() }
+    companion object { @Volatile var instancia: AutoService? = null }
+    override fun onServiceConnected() { instancia = this; Nucleo.reiniciar(agora()); agendar() }
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         if (e.className?.contains("ViewPager") == true) Nucleo.reiniciar(agora())
     }
     override fun onInterrupt() {}
-    override fun onDestroy() { h.removeCallbacks(ciclo); super.onDestroy() }
+    override fun onDestroy() { instancia = null; h.removeCallbacks(ciclo); super.onDestroy() }
 
     private fun noTikTok(): Boolean {
         val p = rootInActiveWindow?.packageName?.toString() ?: return false
@@ -71,17 +73,23 @@ class AutoService : AccessibilityService() {
             .addOnCompleteListener { agendar() }
     }
 
+    fun comando(c: Int) {
+        if (!noTikTok()) return
+        if (c == 2 || c == 4) Nucleo.reiniciar(agora())
+        agir(c.toLong() shl 32)
+    }
+
     private fun agir(v: Long) {
         val x = ((v shr 16) and 0xFFFF).toFloat()
         val y = (v and 0xFFFF).toFloat()
+        val w = resources.displayMetrics.widthPixels.toFloat()
+        val a = resources.displayMetrics.heightPixels.toFloat()
         when ((v shr 32).toInt()) {
             1 -> gesto(x, y, x, y, 60)
-            2 -> {
-                val w = resources.displayMetrics.widthPixels.toFloat()
-                val a = resources.displayMetrics.heightPixels.toFloat()
-                gesto(w / 2, a * 0.75f, w / 2, a * 0.25f, 200)
-            }
+            2 -> gesto(w / 2, a * 0.75f, w / 2, a * 0.25f, 200)
             3 -> performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            4 -> gesto(w / 2, a * 0.25f, w / 2, a * 0.75f, 200)
+            5 -> gesto(w / 2, a / 2, w / 2, a / 2, 60)
         }
     }
 

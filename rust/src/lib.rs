@@ -122,3 +122,27 @@ pub extern "system" fn Java_com_novela_auto_Nucleo_decidir(
     let (a, x, y) = e.decidir(&px, altura, &texto, agora);
     (a << 32) | ((x as i64) << 16) | y as i64
 }
+
+// ---- Comandos de voz: 2 = próximo, 4 = anterior, 5 = pausar/continuar ----
+fn sem_acento(s: &str) -> String {
+    s.to_lowercase().chars().map(|c| match c {
+        'á' | 'à' | 'â' | 'ã' => 'a', 'é' | 'ê' => 'e', 'í' => 'i',
+        'ó' | 'ô' | 'õ' => 'o', 'ú' => 'u', 'ç' => 'c', _ => c,
+    }).collect()
+}
+
+fn comando(texto: &str) -> i32 {
+    let s = sem_acento(texto);
+    let p: Vec<&str> = s.split_whitespace().collect();
+    if p.is_empty() || p.len() > 5 { return 0; } // frases longas são diálogo da novela
+    let tem = |l: &[&str]| p.iter().any(|w| l.contains(w));
+    if tem(&["baixo", "voltar", "volta", "anterior", "descer", "desce"]) { 4 }
+    else if tem(&["cima", "pular", "pula", "passa", "passar", "proximo", "proxima", "avancar", "subir", "sobe"]) { 2 }
+    else if tem(&["pausar", "pausa", "pause", "play", "continuar", "continua"]) { 5 }
+    else { 0 }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_novela_auto_Nucleo_comando(mut env: JNIEnv, _: JObject, texto: JString) -> jint {
+    match env.get_string(&texto) { Ok(s) => comando(&String::from(s)), Err(_) => 0 }
+}
